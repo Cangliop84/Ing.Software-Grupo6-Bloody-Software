@@ -14,10 +14,27 @@ public class ModalConfirmacionDespacho extends JDialog {
     private boolean confirmado = false;
     private Runnable onConfirmarCallback;
 
+    /**
+     * Crea el modal de confirmación sin callback asociado.
+     *
+     * @param owner       Ventana padre del diálogo.
+     * @param idSolicitud Identificador de la solicitud a despachar.
+     * @param tipoSangre  Grupo sanguíneo de la solicitud.
+     * @param volumenMl   Volumen requerido en mililitros.
+     */
     public ModalConfirmacionDespacho(Frame owner, String idSolicitud, String tipoSangre, int volumenMl) {
         this(owner, idSolicitud, tipoSangre, volumenMl, null);
     }
 
+    /**
+     * Crea el modal de confirmación con una acción a ejecutar al confirmar.
+     *
+     * @param owner               Ventana padre del diálogo.
+     * @param idSolicitud         Identificador de la solicitud a despachar.
+     * @param tipoSangre          Grupo sanguíneo de la solicitud.
+     * @param volumenMl           Volumen requerido en mililitros.
+     * @param onConfirmarCallback Acción ejecutada al presionar el botón Confirmar.
+     */
     public ModalConfirmacionDespacho(
             Frame owner,
             String idSolicitud,
@@ -69,6 +86,9 @@ public class ModalConfirmacionDespacho extends JDialog {
         add(raiz);
     }
 
+    /**
+     * Marca la operación como confirmada, cierra el modal y ejecuta el callback configurado.
+     */
     public void confirmar() {
         this.confirmado = true;
         dispose();
@@ -77,6 +97,9 @@ public class ModalConfirmacionDespacho extends JDialog {
         }
     }
 
+    /**
+     * Cancela la operación sin ejecutar cambios y cierra el modal.
+     */
     public void cancelar() {
         this.confirmado = false;
         dispose();

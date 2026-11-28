@@ -411,6 +411,10 @@ public class VistaDespachoSolicitudes extends JFrame {
         }
     }
 
+    /**
+     * Inicia la carga asíncrona de solicitudes en estado "Reservado" desde MongoDB Atlas
+     * y actualiza la tabla de despacho en el hilo de interfaz gráfica.
+     */
     public void cargarSolicitudesReservadasDesdeMongo() {
         new Thread(() -> {
             try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
@@ -451,10 +455,23 @@ public class VistaDespachoSolicitudes extends JFrame {
         }).start();
     }
 
+    /**
+     * Agrega una fila de solicitud al modelo de la tabla con su botón de acción.
+     *
+     * @param idSolicitud Identificador de la solicitud.
+     * @param tipoSangre  Tipo sanguíneo solicitado.
+     * @param volumenMl   Volumen requerido en mililitros.
+     * @param estado      Estado actual de la solicitud.
+     */
     public void agregarSolicitudEnTabla(String idSolicitud, String tipoSangre, int volumenMl, String estado) {
         modeloTabla.addRow(new Object[]{idSolicitud, tipoSangre, volumenMl, estado, "Despachar"});
     }
 
+    /**
+     * Reemplaza las filas del modelo con la lista entregada y actualiza el estado del botón Despachar.
+     *
+     * @param filas Lista de arreglos con los datos de cada solicitud.
+     */
     public void cargarSolicitudes(List<Object[]> filas) {
         modeloTabla.setRowCount(0);
         if (filas != null) {
