@@ -14,7 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
+import javax.swing.table.TableCellRenderer;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -199,5 +200,89 @@ public class VistaDespachoSolicitudesTest {
         } finally {
             server.stop(0);
         }
+    }
+    /**
+     * Test 1 (T10): Dado el panel de control del banco cargado,
+     * la tabla muestra únicamente las solicitudes con estado "Reservado",
+     * ocultando las ya despachadas.
+     */
+    @Test
+    void testTablaMuestraUnicamenteSolicitudesReservadas_Test1_T10() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            vista = new VistaDespachoSolicitudes();
+            vista.cargarSolicitudes(List.of(
+                    new Object[]{"SOL-001", "O+", 450, "Reservado"},
+                    new Object[]{"SOL-002", "A-", 900, "Despachado"},
+                    new Object[]{"SOL-003", "B+", 450, "Reservado"},
+                    new Object[]{"SOL-004", "O-", 450, "PENDIENTE"}
+            ));
+
+            JTable tabla = vista.getTablaSolicitudes();
+
+            assertEquals(4, vista.getModeloTabla().getRowCount(),
+                    "El modelo debe contener los 4 registros cargados.");
+            assertEquals(2, tabla.getRowCount(),
+                    "La tabla visible debe mostrar únicamente las 2 solicitudes en estado 'Reservado'.");
+
+            assertEquals("SOL-001", tabla.getValueAt(0, 0));
+            assertEquals("Reservado", tabla.getValueAt(0, 3));
+
+            assertEquals("SOL-003", tabla.getValueAt(1, 0));
+            assertEquals("Reservado", tabla.getValueAt(1, 3));
+        });
+    }
+
+    /**
+     * Test 2 (T10): Dada una fila de la tabla de solicitudes,
+     * se visualiza claramente un botón de acción llamado "Despachar".
+     */
+    @Test
+    void testFilaTablaVisualizaBotonAccionDespachar_Test2_T10() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            vista = new VistaDespachoSolicitudes();
+            vista.agregarSolicitudEnTabla("SOL-010", "AB+", 450, "Reservado");
+
+            JTable tabla = vista.getTablaSolicitudes();
+            assertEquals(1, tabla.getRowCount(), "Debe existir 1 fila visible en la tabla.");
+
+            int columnaAccion = 4;
+            assertEquals("Acción", tabla.getColumnName(columnaAccion));
+
+            TableCellRenderer renderer = tabla.getCellRenderer(0, columnaAccion);
+            Component componenteCelda = tabla.prepareRenderer(renderer, 0, columnaAccion);
+
+            assertInstanceOf(JButton.class, componenteCelda,
+                    "La celda de acción de la fila debe renderizarse como un JButton.");
+
+            JButton botonFila = (JButton) componenteCelda;
+            assertEquals("Despachar", botonFila.getText(),
+                    "El botón de acción de la fila debe tener el texto 'Despachar'.");
+            assertTrue(botonFila.isEnabled(),
+                    "El botón 'Despachar' de la fila debe estar habilitado.");
+        });
+    }
+
+    /**
+     * Verifica que el panel y las columnas de la tabla se adapten sin desbordar
+     * en resoluciones compactas y de escritorio (T10).
+     */
+    @Test
+    void testPanelSolicitudesResponsivoDiferentesResoluciones_T10() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            vista = new VistaDespachoSolicitudes();
+            vista.agregarSolicitudEnTabla("SOL-020", "O+", 450, "Reservado");
+
+            vista.cambiarResolucion(500, 360);
+            assertTrue(vista.isModoCompactoActivo(),
+                    "En ancho menor a 580px debe activarse el modo compacto del encabezado.");
+            assertTrue(vista.esEstructuraResponsivaValida(),
+                    "La estructura de la tabla debe mantenerse válida en resolución compacta.");
+
+            vista.cambiarResolucion(1024, 600);
+            assertFalse(vista.isModoCompactoActivo(),
+                    "En resolución de escritorio debe usarse el encabezado horizontal.");
+            assertTrue(vista.esEstructuraResponsivaValida(),
+                    "La estructura de la tabla debe mantenerse válida en resolución de escritorio.");
+        });
     }
 }
