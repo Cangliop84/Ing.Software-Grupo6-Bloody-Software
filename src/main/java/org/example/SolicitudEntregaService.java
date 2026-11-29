@@ -291,4 +291,91 @@ public class SolicitudEntregaService {
 
         return seleccionadas;
     }
+    public static class ResultadoReservaFifo {
+        private final boolean exito;
+        private final boolean reservaCompleta;
+        private final List<Donacion> muestrasReservadas;
+        private final int volumenFaltanteMl;
+        private final String mensaje;
+
+        public ResultadoReservaFifo(boolean exito, boolean reservaCompleta,
+                                    List<Donacion> muestrasReservadas, int volumenFaltanteMl, String mensaje) {
+            this.exito = exito;
+            this.reservaCompleta = reservaCompleta;
+            this.muestrasReservadas = muestrasReservadas;
+            this.volumenFaltanteMl = volumenFaltanteMl;
+            this.mensaje = mensaje;
+        }
+
+        public boolean isExito() { return exito; }
+        public boolean isReservaCompleta() { return reservaCompleta; }
+        public List<Donacion> getMuestrasReservadas() { return muestrasReservadas; }
+        public int getVolumenFaltanteMl() { return volumenFaltanteMl; }
+        public String getMensaje() { return mensaje; }
+    }
+
+    /**
+     * Selecciona y reserva bajo criterio FIFO las muestras disponibles.
+     * Si hay stock parcial, reserva lo disponible y notifica el faltante sin caerse.
+     * Si el stock es 0, rechaza la solicitud de inmediato sin tocar la base de datos.
+     */
+    public ResultadoReservaFifo reservarConManejoFaltanteFifo(
+            String grupoSanguineo, int volumenSolicitadoMl, String idHospital) {
+        if (grupoSanguineo == null || grupoSanguineo.trim().isEmpty()) {
+            throw new IllegalArgumentException("El grupo sanguíneo es obligatorio.");
+        }
+        if (volumenSolicitadoMl <= 0) {
+            throw new IllegalArgumentException("El volumen solicitado debe ser mayor a 0.");
+        }
+
+        String grupoBuscado = grupoSanguineo.trim();
+        List<Donacion> stock = new Inventario().obtenerInventario();
+
+        List<Donacion> muestrasOrdenadas = stock.stream()
+                .filter(d -> d.getGrupoSanguineo() != null && d.getGrupoSanguineo().equalsIgnoreCase(grupoBuscado))
+                .sorted(Comparator.comparing(Donacion::getFechaCaducidad))
+                .toList();
+
+        if (muestrasOrdenadas.isEmpty()) {
+            return new ResultadoReservaFifo(
+                    false,
+                    false,
+                    List.of(),
+                    volumenSolicitadoMl,
+                    "Stock cero para el grupo sanguíneo " + grupoBuscado + ". Solicitud rechazada."
+            );
+        }
+
+        List<Donacion> seleccionadas = new ArrayList<>();
+        int volumenAcumulado = 0;
+
+        for (Donacion muestra : muestrasOrdenadas) {
+            seleccionadas.add(muestra);
+            volumenAcumulado += muestra.getVolumenMl();
+            if (volumenAcumulado >= volumenSolicitadoMl) {
+                break;
+            }
+        }
+
+        reservarMuestrasEnMongo(seleccionadas, idHospital, true);
+
+        if (volumenAcumulado < volumenSolicitadoMl) {
+            int faltante = volumenSolicitadoMl - volumenAcumulado;
+            return new ResultadoReservaFifo(
+                    true,
+                    false,
+                    seleccionadas,
+                    faltante,
+                    "Reserva parcial completada (" + seleccionadas.size() + " unidades). Faltante: " + faltante + " ml."
+            );
+        }
+
+        return new ResultadoReservaFifo(
+                true,
+                true,
+                seleccionadas,
+                0,
+                "Reserva completa realizada (" + seleccionadas.size() + " unidades)."
+        );
+    }
 }

@@ -58,6 +58,7 @@ public class VistaDespachoSolicitudes extends JFrame {
     private JButton btnActualizar;
     private JLabel lblMensajeEstado;
     private boolean modoCompactoActivo = false;
+    private boolean despachoEnCurso = false;
 
     private String urlEndpointDespacho;
     private final HttpClient httpClient;
@@ -304,7 +305,10 @@ public class VistaDespachoSolicitudes extends JFrame {
     /**
      * Valida la fila seleccionada y despliega el modal de confirmación antes de despachar.
      */
-    public void iniciarFlujoDespacho() {
+public void iniciarFlujoDespacho() {
+        if (despachoEnCurso) {
+            return;
+        }
         int filaVista = tablaSolicitudes.getSelectedRow();
         if (filaVista < 0) {
             lblMensajeEstado.setForeground(Color.RED);
@@ -324,6 +328,9 @@ public class VistaDespachoSolicitudes extends JFrame {
             return;
         }
 
+        // Bloquea el botón inmediatamente al primer clic para evitar duplicados
+        btnDespachar.setEnabled(false);
+
         ultimoModalConfirmacion = new ModalConfirmacionDespacho(
                 this,
                 idSolicitud,
@@ -331,6 +338,7 @@ public class VistaDespachoSolicitudes extends JFrame {
                 volumenMl,
                 () -> ejecutarDespachoHttp(filaModelo, idSolicitud)
         );
+        ultimoModalConfirmacion.getBtnCancelar().addActionListener(e -> actualizarEstadoBotonDespachar());
         mostrarModalConfirmacion(ultimoModalConfirmacion);
     }
 
@@ -343,6 +351,12 @@ public class VistaDespachoSolicitudes extends JFrame {
      * remueve dinámicamente la fila de la tabla y emite la confirmación visual.
      */
     public boolean ejecutarDespachoHttp(int filaModelo, String idSolicitud) {
+        if (despachoEnCurso) {
+            return false;
+        }
+        despachoEnCurso = true;
+        btnDespachar.setEnabled(false);
+
         String payload = new Document("idSolicitud", idSolicitud).toJson();
 
         HttpRequest request = HttpRequest.newBuilder()
@@ -379,7 +393,6 @@ public class VistaDespachoSolicitudes extends JFrame {
                 } else {
                     removerFilaPorId(idSolicitud);
                 }
-                actualizarEstadoBotonDespachar();
                 lblMensajeEstado.setForeground(new Color(0, 128, 0));
                 lblMensajeEstado.setText(mensaje);
 
@@ -399,6 +412,9 @@ public class VistaDespachoSolicitudes extends JFrame {
             lblMensajeEstado.setForeground(Color.RED);
             lblMensajeEstado.setText("Error de conexión al despachar: " + detalle);
             return false;
+        } finally {
+            despachoEnCurso = false;
+            actualizarEstadoBotonDespachar();
         }
     }
 
