@@ -1,5 +1,7 @@
 package org.example;
 
+import java.util.HashMap;
+import java.util.Map;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
@@ -432,13 +434,19 @@ public void iniciarFlujoDespacho() {
      * y actualiza la tabla de despacho en el hilo de interfaz gráfica.
      */
     public void cargarSolicitudesReservadasDesdeMongo() {
+        SwingUtilities.invokeLater(() -> {
+            btnActualizar.setEnabled(false);
+            lblMensajeEstado.setForeground(new Color(70, 70, 70));
+            lblMensajeEstado.setText("Verificando solicitudes reservadas...");
+        });
+
         new Thread(() -> {
             try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
                 MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
                 MongoCollection<Document> coleccion = database.getCollection(COLLECTION_SOLICITUDES);
 
                 List<Object[]> filas = new ArrayList<>();
-                for (Document doc : coleccion.find(Filters.eq("estado", "Reservado"))) {
+                for (Document doc : coleccion.find(Filters.regex("estado", "^Reservado$", "i"))) {
                     Object rawId = doc.get("_id");
                     String id = rawId != null ? rawId.toString() : "";
                     String tipo = doc.getString("tipoSangre");
@@ -454,18 +462,70 @@ public void iniciarFlujoDespacho() {
                 }
 
                 SwingUtilities.invokeLater(() -> {
+                    Map<String, String> estadoAnterior = new HashMap<>();
+                    for (int i = 0; i < modeloTabla.getRowCount(); i++) {
+                        String id = String.valueOf(modeloTabla.getValueAt(i, 0));
+                        String firma = modeloTabla.getValueAt(i, 1) + "|"
+                                + modeloTabla.getValueAt(i, 2) + "|"
+                                + modeloTabla.getValueAt(i, 3);
+                        estadoAnterior.put(id, firma);
+                    }
+
+                    Map<String, String> estadoNuevo = new HashMap<>();
+                    for (Object[] fila : filas) {
+                        String id = String.valueOf(fila[0]);
+                        String firma = fila[1] + "|" + fila[2] + "|" + fila[3];
+                        estadoNuevo.put(id, firma);
+                    }
+
+                    if (estadoAnterior.equals(estadoNuevo)) {
+                        lblMensajeEstado.setForeground(new Color(0, 90, 160));
+                        lblMensajeEstado.setText("Tabla al día: no se agregaron nuevas solicitudes reservadas.");
+                        btnActualizar.setEnabled(true);
+                        return;
+                    }
+
+                    int agregadas = 0;
+                    for (String id : estadoNuevo.keySet()) {
+                        if (!estadoAnterior.containsKey(id)) {
+                            agregadas++;
+                        }
+                    }
+
+                    int eliminadas = 0;
+                    for (String id : estadoAnterior.keySet()) {
+                        if (!estadoNuevo.containsKey(id)) {
+                            eliminadas++;
+                        }
+                    }
+
                     modeloTabla.setRowCount(0);
                     for (Object[] fila : filas) {
                         modeloTabla.addRow(fila);
                     }
                     actualizarEstadoBotonDespachar();
-                    lblMensajeEstado.setForeground(new Color(70, 70, 70));
-                    lblMensajeEstado.setText("Solicitudes reservadas cargadas: " + tablaSolicitudes.getRowCount());
+
+                    lblMensajeEstado.setForeground(new Color(0, 128, 0));
+                    if (agregadas > 0 && eliminadas == 0) {
+                        lblMensajeEstado.setText("Actualizado: se agregaron " + agregadas
+                                + " nueva(s) solicitud(es). Total: " + filas.size());
+                    } else if (agregadas > 0 && eliminadas > 0) {
+                        lblMensajeEstado.setText("Actualizado: +" + agregadas + " agregada(s), -"
+                                + eliminadas + " removida(s). Total: " + filas.size());
+                    } else if (eliminadas > 0) {
+                        lblMensajeEstado.setText("Actualizado: se removieron " + eliminadas
+                                + " solicitud(es). Total: " + filas.size());
+                    } else {
+                        lblMensajeEstado.setText("Actualizado: se modificaron datos de solicitudes existentes. Total: "
+                                + filas.size());
+                    }
+                    btnActualizar.setEnabled(true);
                 });
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> {
                     lblMensajeEstado.setForeground(Color.RED);
                     lblMensajeEstado.setText("Error al cargar solicitudes reservadas: " + ex.getMessage());
+                    btnActualizar.setEnabled(true);
                 });
             }
         }).start();

@@ -46,7 +46,7 @@ public class CicloVidaSangreE2ETest {
 
             int contadorInicial = inventario.obtenerInventario().size();
 
-            // 1. Donación: ingresa unidad disponible
+            //donación: ingresa unidad disponible
             Document docDonacion = new Document("nombreDonante", "Donante E2E T12")
                     .append("volumenMl", 450)
                     .append("grupoSanguineo", "O+")
@@ -58,7 +58,7 @@ public class CicloVidaSangreE2ETest {
             assertEquals(contadorInicial + 1, inventario.obtenerInventario().size(),
                     "Al donar una unidad, el inventario global debe aumentar en 1.");
 
-            // 2. Reserva: cambia unidad a Reservado y crea solicitud reservada
+            //reserva: cambia unidad a Reservado y crea solicitud reservada
             Donacion donacion = new Donacion("Donante E2E T12", 450, "O+", LocalDate.now().plusDays(15));
             donacion.setId(idDonacion.toHexString());
             service.reservarMuestrasEnMongo(List.of(donacion), "HOSP-E2E");
@@ -69,7 +69,7 @@ public class CicloVidaSangreE2ETest {
             colSolicitudes.insertOne(docSolicitud);
             idSolicitud = docSolicitud.getObjectId("_id");
 
-            // 3. Despacho: envía petición PUT al endpoint real
+            //despacho: envía petición PUT al endpoint real
             String urlDespacho = "http://localhost:" + endpoint.getPuerto() + SolicitudEntregaEndpoint.RUTA_DESPACHO;
             String payload = new Document("idSolicitud", idSolicitud.toHexString()).toJson();
 
@@ -88,7 +88,7 @@ public class CicloVidaSangreE2ETest {
             assertNotNull(solicitudActualizada);
             assertEquals("Despachado", solicitudActualizada.getString("estado"));
 
-            // 4. Verificación final: el inventario global disminuyó en 1 respecto a la unidad recién donada
+            //verificación final: el inventario global disminuyó en 1 respecto a la unidad recién donada
             int contadorFinal = inventario.obtenerInventario().size();
             assertEquals(contadorInicial, contadorFinal,
                     "Tras donar, reservar y despachar, el contador global debe disminuir en 1.");
@@ -141,7 +141,7 @@ public class CicloVidaSangreE2ETest {
                     vista.getTablaSolicitudes().setRowSelectionInterval(0, 0);
                     assertTrue(vista.getBtnDespachar().isEnabled());
 
-                    // Simulamos dos clics consecutivos muy rápidos
+                    //simulamos dos clics consecutivos muy rápidos
                     vista.getBtnDespachar().doClick();
                     assertFalse(vista.getBtnDespachar().isEnabled(),
                             "El botón Despachar debe bloquearse inmediatamente tras el primer clic.");

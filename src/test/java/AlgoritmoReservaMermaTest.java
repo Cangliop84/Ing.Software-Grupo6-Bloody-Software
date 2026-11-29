@@ -36,7 +36,7 @@ public class AlgoritmoReservaMermaTest {
                 idsInsertados.add(doc.getObjectId("_id"));
             }
 
-            // Solicitamos 10 unidades (4500 ml)
+            //solicitamos 10 unidades (4500 ml)
             SolicitudEntregaService.ResultadoReservaFifo resultado =
                     service.reservarConManejoFaltanteFifo(grupoTest, 4500, "HOSP-T08");
 
