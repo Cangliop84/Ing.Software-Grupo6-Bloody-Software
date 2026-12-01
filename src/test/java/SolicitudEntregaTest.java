@@ -260,4 +260,73 @@ public class SolicitudEntregaTest {
             }
         }
     }
+
+    @Test
+    public void testPutDespacharSolicitudReservadaCambiaEstadoEnMongo_Test1_T09() throws Exception {
+        String uriMongo = "mongodb://rdominguez2024_db_user:Jose123@ac-15adclh-shard-00-00.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-01.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-02.ddnbvei.mongodb.net:27017/?ssl=true&replicaSet=atlas-t74n7s-shard-0&authSource=admin";
+        SolicitudEntregaEndpoint endpoint = new SolicitudEntregaEndpoint(new SolicitudEntregaService(), true);
+        endpoint.iniciar(0);
+        int puerto = endpoint.getPuerto();
+        ObjectId idSolicitud = null;
+
+        try (MongoClient mongoClient = MongoClients.create(uriMongo)) {
+            MongoCollection<Document> colSolicitudes = mongoClient
+                    .getDatabase("banco_sangre")
+                    .getCollection("solicitudes_entrega");
+
+            Document doc = new Document("tipoSangre", "O+")
+                    .append("volumenRequeridoMl", 450)
+                    .append("estado", "Reservado");
+            colSolicitudes.insertOne(doc);
+            idSolicitud = doc.getObjectId("_id");
+
+            String payload = new Document("idSolicitud", idSolicitud.toHexString()).toJson();
+            HttpClient client = HttpClient.newHttpClient();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + puerto + SolicitudEntregaEndpoint.RUTA_DESPACHO))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .PUT(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+
+            Document actualizado = colSolicitudes.find(new Document("_id", idSolicitud)).first();
+            assertNotNull(actualizado);
+            assertEquals("Despachado", actualizado.getString("estado"));
+        } finally {
+            if (idSolicitud != null) {
+                try (MongoClient cleanupClient = MongoClients.create(uriMongo)) {
+                    cleanupClient.getDatabase("banco_sangre")
+                            .getCollection("solicitudes_entrega")
+                            .deleteOne(new Document("_id", idSolicitud));
+                }
+            }
+            endpoint.detener();
+        }
+    }
+
+    @Test
+    public void testPutDespacharSolicitudInexistenteRetorna404_Test2_T09() throws Exception {
+        SolicitudEntregaEndpoint endpoint = new SolicitudEntregaEndpoint(new SolicitudEntregaService(), true);
+        endpoint.iniciar(0);
+        int puerto = endpoint.getPuerto();
+
+        try {
+            String idInexistente = new ObjectId().toHexString();
+            String payload = new Document("idSolicitud", idInexistente).toJson();
+
+            HttpClient client = HttpClient.newHttpClient();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + puerto + SolicitudEntregaEndpoint.RUTA_DESPACHO))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .PUT(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, response.statusCode());
+        } finally {
+            endpoint.detener();
+        }
+    }
 }
