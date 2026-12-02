@@ -151,15 +151,66 @@ public class SolicitudEntregaService {
             }
 
             collection.updateOne(filtro, Updates.set("estado", "Despachado"));
+
+            // Descuenta/marca como "Despachado" las muestras asociadas en la colección donaciones
+            MongoCollection<Document> colDonaciones = database.getCollection(COLECCION_DONACIONES);
+            List<String> muestrasIds = docActual.getList("muestrasIds", String.class);
+
+            if (muestrasIds != null && !muestrasIds.isEmpty()) {
+                for (String idMuestra : muestrasIds) {
+                    if (idMuestra == null || idMuestra.trim().isEmpty()) {
+                        continue;
+                    }
+                    String idMuestraLimpio = idMuestra.trim();
+                    Bson filtroMuestra = ObjectId.isValid(idMuestraLimpio)
+                            ? Filters.eq("_id", new ObjectId(idMuestraLimpio))
+                            : Filters.eq("id", idMuestraLimpio);
+                    colDonaciones.updateOne(filtroMuestra, Updates.set("estado", "Despachado"));
+                }
+            } else {
+                // Respaldo para solicitudes reservadas antes de guardar muestrasIds
+                String tipo = docActual.getString("tipoSangre");
+                Object rawVolObj = docActual.get("volumenRequeridoMl");
+                int volumenObjetivo = (rawVolObj instanceof Number) ? ((Number) rawVolObj).intValue() : 0;
+                int acumulado = 0;
+
+                Bson filtroTipo = Filters.or(
+                        Filters.eq("grupoSanguineo", tipo),
+                        Filters.eq("grupo_sanguineo", tipo),
+                        Filters.eq("tipoSangre", tipo)
+                );
+
+                for (Document donDoc : colDonaciones.find(Filters.and(
+                        filtroTipo,
+                        Filters.regex("estado", "^Reservado$", "i")
+                )).sort(new Document("fechaCaducidad", 1))) {
+                    colDonaciones.updateOne(
+                            Filters.eq("_id", donDoc.getObjectId("_id")),
+                            Updates.set("estado", "Despachado")
+                    );
+                    Object rawVol = donDoc.get("volumenMl");
+                    if (rawVol == null) {
+                        rawVol = donDoc.get("volumen");
+                    }
+                    if (rawVol == null) {
+                        rawVol = donDoc.get("volumen_ml");
+                    }
+                    acumulado += (rawVol instanceof Number) ? ((Number) rawVol).intValue() : 0;
+                    if (volumenObjetivo > 0 && acumulado >= volumenObjetivo) {
+                        break;
+                    }
+                }
+            }
+
             Document docActualizado = collection.find(filtro).first();
 
             String tipoSangre = docActualizado != null && docActualizado.getString("tipoSangre") != null
                     ? docActualizado.getString("tipoSangre")
                     : docActual.getString("tipoSangre");
-            Integer volumenObj = docActualizado != null && docActualizado.getInteger("volumenRequeridoMl") != null
-                    ? docActualizado.getInteger("volumenRequeridoMl")
-                    : docActual.getInteger("volumenRequeridoMl");
-            int volumen = volumenObj != null ? volumenObj : 0;
+            Object rawVolFinal = docActualizado != null && docActualizado.get("volumenRequeridoMl") != null
+                    ? docActualizado.get("volumenRequeridoMl")
+                    : docActual.get("volumenRequeridoMl");
+            int volumen = (rawVolFinal instanceof Number) ? ((Number) rawVolFinal).intValue() : 0;
 
             SolicitudEntrega solicitudActualizada = new SolicitudEntrega(
                     tipoSangre, volumen, LocalDateTime.now(), "Despachado"
@@ -257,22 +308,50 @@ public class SolicitudEntregaService {
      * @param volumenSolicitadoMl Volumen total requerido en mililitros.
      * @return Lista de donaciones seleccionadas ordenadas por fecha de caducidad ascendente.
      */
-    public List<Donacion> seleccionarMuestrasDetalleFifo(String grupoSanguineo, int volumenSolicitadoMl) {
+    private java.util.Set<String> obtenerIdsNoDisponiblesEnMongo() {
+        java.util.Set<String> noDisponibles = new java.util.HashSet<>();
+        try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
+            MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
+            MongoCollection<Document> coleccionDonaciones = database.getCollection(COLECCION_DONACIONES);
+
+            for (Document doc : coleccionDonaciones.find(Filters.in("estado", "Reservado", "Despachado"))) {
+                Object rawOid = doc.get("_id");
+                if (rawOid != null) {
+                    noDisponibles.add(rawOid.toString());
+                }
+                String idTexto = doc.getString("id");
+                if (idTexto != null && !idTexto.trim().isEmpty()) {
+                    noDisponibles.add(idTexto.trim());
+                }
+            }
+        } catch (Exception ignored) {
+            // Si no hay conexión, se continúa con el inventario en memoria
+        }
+        return noDisponibles;
+    }
+
+    public List<Donacion> obtenerMuestrasDisponiblesFifo(String grupoSanguineo) {
         if (grupoSanguineo == null || grupoSanguineo.trim().isEmpty()) {
             throw new IllegalArgumentException("El grupo sanguíneo es obligatorio.");
         }
+        String grupoBuscado = grupoSanguineo.trim();
+        List<Donacion> stock = new Inventario().obtenerInventario();
+        java.util.Set<String> idsNoDisponibles = obtenerIdsNoDisponiblesEnMongo();
+
+        return stock.stream()
+                .filter(d -> d.getGrupoSanguineo() != null && d.getGrupoSanguineo().equalsIgnoreCase(grupoBuscado))
+                .filter(d -> d.getId() == null || !idsNoDisponibles.contains(d.getId().trim()))
+                .sorted(Comparator.comparing(Donacion::getFechaCaducidad))
+                .toList();
+    }
+
+    public List<Donacion> seleccionarMuestrasDetalleFifo(String grupoSanguineo, int volumenSolicitadoMl) {
         if (volumenSolicitadoMl <= 0) {
             throw new IllegalArgumentException("El volumen solicitado debe ser mayor a 0.");
         }
 
-        String grupoBuscado = grupoSanguineo.trim();
-        Inventario inventario = new Inventario();
-        List<Donacion> stock = inventario.obtenerInventario();
-
-        List<Donacion> muestrasOrdenadas = stock.stream()
-                .filter(d -> d.getGrupoSanguineo() != null && d.getGrupoSanguineo().equalsIgnoreCase(grupoBuscado))
-                .sorted(Comparator.comparing(Donacion::getFechaCaducidad))
-                .toList();
+        String grupoBuscado = grupoSanguineo != null ? grupoSanguineo.trim() : "";
+        List<Donacion> muestrasOrdenadas = obtenerMuestrasDisponiblesFifo(grupoBuscado);
 
         List<Donacion> seleccionadas = new ArrayList<>();
         int volumenAcumulado = 0;
@@ -291,6 +370,7 @@ public class SolicitudEntregaService {
 
         return seleccionadas;
     }
+
     public static class ResultadoReservaFifo {
         private final boolean exito;
         private final boolean reservaCompleta;
@@ -314,27 +394,14 @@ public class SolicitudEntregaService {
         public String getMensaje() { return mensaje; }
     }
 
-    /**
-     * Selecciona y reserva bajo criterio FIFO las muestras disponibles.
-     * Si hay stock parcial, reserva lo disponible y notifica el faltante sin caerse.
-     * Si el stock es 0, rechaza la solicitud de inmediato sin tocar la base de datos.
-     */
     public ResultadoReservaFifo reservarConManejoFaltanteFifo(
             String grupoSanguineo, int volumenSolicitadoMl, String idHospital) {
-        if (grupoSanguineo == null || grupoSanguineo.trim().isEmpty()) {
-            throw new IllegalArgumentException("El grupo sanguíneo es obligatorio.");
-        }
         if (volumenSolicitadoMl <= 0) {
             throw new IllegalArgumentException("El volumen solicitado debe ser mayor a 0.");
         }
 
-        String grupoBuscado = grupoSanguineo.trim();
-        List<Donacion> stock = new Inventario().obtenerInventario();
-
-        List<Donacion> muestrasOrdenadas = stock.stream()
-                .filter(d -> d.getGrupoSanguineo() != null && d.getGrupoSanguineo().equalsIgnoreCase(grupoBuscado))
-                .sorted(Comparator.comparing(Donacion::getFechaCaducidad))
-                .toList();
+        String grupoBuscado = grupoSanguineo != null ? grupoSanguineo.trim() : "";
+        List<Donacion> muestrasOrdenadas = obtenerMuestrasDisponiblesFifo(grupoBuscado);
 
         if (muestrasOrdenadas.isEmpty()) {
             return new ResultadoReservaFifo(
@@ -379,6 +446,78 @@ public class SolicitudEntregaService {
         );
     }
 
+    public void marcarSolicitudReservadaPorId(String idSolicitud) {
+        marcarSolicitudReservadaPorId(idSolicitud, null);
+    }
+
+    public void marcarSolicitudReservadaPorId(String idSolicitud, List<Donacion> muestrasReservadas) {
+        if (idSolicitud == null || idSolicitud.trim().isEmpty()) {
+            throw new IllegalArgumentException("El ID de la solicitud es obligatorio.");
+        }
+        String idLimpio = idSolicitud.trim();
+        List<String> idsMuestras = muestrasReservadas != null
+                ? muestrasReservadas.stream()
+                        .map(Donacion::getId)
+                        .filter(id -> id != null && !id.trim().isEmpty())
+                        .collect(Collectors.toList())
+                : new ArrayList<>();
+
+        try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
+            MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
+            MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
+
+            Bson filtro = ObjectId.isValid(idLimpio)
+                    ? Filters.eq("_id", new ObjectId(idLimpio))
+                    : Filters.eq("id", idLimpio);
+
+            Bson update = idsMuestras.isEmpty()
+                    ? Updates.set("estado", "Reservado")
+                    : Updates.combine(
+                            Updates.set("estado", "Reservado"),
+                            Updates.set("muestrasIds", idsMuestras)
+                    );
+
+            var res = collection.updateOne(filtro, update);
+            if (res.getMatchedCount() == 0) {
+                throw new IllegalStateException("No se encontró la solicitud con ID: " + idLimpio);
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("Error al actualizar estado de solicitud a Reservado: " + e.getMessage(), e);
+        }
+    }
+
+    public void marcarSolicitudReservadaConVolumen(String idSolicitud, int volumenReservadoMl) {
+        if (idSolicitud == null || idSolicitud.trim().isEmpty()) {
+            throw new IllegalArgumentException("El ID de la solicitud es obligatorio.");
+        }
+        String idLimpio = idSolicitud.trim();
+        try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
+            MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
+            MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
+
+            Bson filtro = ObjectId.isValid(idLimpio)
+                    ? Filters.eq("_id", new ObjectId(idLimpio))
+                    : Filters.eq("id", idLimpio);
+
+            var res = collection.updateOne(
+                    filtro,
+                    Updates.combine(
+                            Updates.set("estado", "Reservado"),
+                            Updates.set("volumenRequeridoMl", volumenReservadoMl)
+                    )
+            );
+            if (res.getMatchedCount() == 0) {
+                throw new IllegalStateException("No se encontró la solicitud con ID: " + idLimpio);
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("Error al actualizar solicitud con volumen parcial: " + e.getMessage(), e);
+        }
+    }
+
     public void marcarSolicitudReservadaEnMongo(String tipoSangre, int volumenRequeridoMl) {
         if (tipoSangre == null || tipoSangre.trim().isEmpty()) {
             return;
@@ -388,9 +527,11 @@ public class SolicitudEntregaService {
             MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
             MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
 
-            Document filtro = new Document("tipoSangre", tipoLimpio)
-                    .append("volumenRequeridoMl", volumenRequeridoMl)
-                    .append("estado", new Document("$ne", "Despachado"));
+            Bson filtro = Filters.and(
+                    Filters.eq("tipoSangre", tipoLimpio),
+                    Filters.eq("volumenRequeridoMl", volumenRequeridoMl),
+                    Filters.nin("estado", "Reservado", "Despachado")
+            );
 
             Document objetivo = collection.find(filtro)
                     .sort(new Document("_id", -1))
@@ -398,12 +539,61 @@ public class SolicitudEntregaService {
 
             if (objetivo != null && objetivo.getObjectId("_id") != null) {
                 collection.updateOne(
-                        new Document("_id", objetivo.getObjectId("_id")),
-                        new Document("$set", new Document("estado", "Reservado"))
+                        Filters.eq("_id", objetivo.getObjectId("_id")),
+                        Updates.set("estado", "Reservado")
                 );
             }
         } catch (Exception e) {
             throw new RuntimeException("Error al actualizar estado de solicitud a Reservado: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Revisa todas las solicitudes PENDIENTE (en orden de llegada) y las reserva
+     * automáticamente si ya existe stock suficiente.
+     */
+/**
+     * Revisa todas las solicitudes PENDIENTE (en orden de llegada) y las reserva
+     * automáticamente si ya existe stock suficiente.
+     */
+    public List<String> procesarSolicitudesPendientes() {
+        List<String> activadas = new ArrayList<>();
+        List<Document> pendientes = new ArrayList<>();
+
+        try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
+            MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
+            MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
+
+            for (Document doc : collection.find(Filters.regex("estado", "^PENDIENTE$", "i"))
+                    .sort(new Document("_id", 1))) {
+                pendientes.add(doc);
+            }
+        } catch (Exception e) {
+            return activadas;
+        }
+
+        for (Document doc : pendientes) {
+            try {
+                if (doc.getObjectId("_id") == null) {
+                    continue;
+                }
+                String id = doc.getObjectId("_id").toHexString();
+                String tipo = doc.getString("tipoSangre");
+                Object rawVol = doc.get("volumenRequeridoMl");
+                int volumen = (rawVol instanceof Number) ? ((Number) rawVol).intValue() : 0;
+
+                if (tipo == null || tipo.trim().isEmpty() || volumen <= 0) {
+                    continue;
+                }
+
+                List<Donacion> muestras = seleccionarMuestrasDetalleFifo(tipo, volumen);
+                reservarMuestrasEnMongo(muestras, "HOSP-DEFAULT");
+                marcarSolicitudReservadaPorId(id, muestras);
+                activadas.add(tipo + " (" + volumen + " ml)");
+            } catch (Exception ignored) {
+                // Sigue sin haber stock suficiente para esta solicitud; permanece PENDIENTE
+            }
+        }
+        return activadas;
     }
 }

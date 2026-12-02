@@ -31,12 +31,6 @@ public class SolicitudEntregaEndpoint {
         this.persistirEnBd = persistirEnBd;
     }
 
-    /**
-     * Inicia el servidor HTTP en el puerto indicado escuchando en {@value #RUTA_SOLICITUDES}.
-     *
-     * @param puerto Puerto TCP de escucha (0 para asignar uno disponible automáticamente).
-     * @throws IOException Si ocurre un error al enlazar el puerto.
-     */
     public void iniciar(int puerto) throws IOException {
         server = HttpServer.create(new InetSocketAddress(puerto), 0);
         server.createContext(RUTA_SOLICITUDES, this::manejarSolicitudHttp);
@@ -94,12 +88,6 @@ public class SolicitudEntregaEndpoint {
         enviarRespuestaJson(exchange, resultado.getCodigoHttp(), jsonRespuesta);
     }
 
-    /**
-     * Procesa el cuerpo JSON de una petición de despacho hacia {@value #RUTA_DESPACHO}.
-     *
-     * @param jsonBody Cuerpo JSON con el identificador de solicitud ("idSolicitud").
-     * @return Resultado de la operación con código HTTP (200, 400, 404, 409 o 500).
-     */
     public SolicitudEntregaService.ResultadoOperacion procesarDespacho(String jsonBody) {
         if (jsonBody == null || jsonBody.trim().isEmpty()) {
             return new SolicitudEntregaService.ResultadoOperacion(
@@ -120,13 +108,6 @@ public class SolicitudEntregaEndpoint {
         return service.despacharSolicitud(idSolicitud, persistirEnBd);
     }
 
-    /**
-     * Procesa el cuerpo JSON de una petición POST, validando formato no nulo/válido
-     * y delegando la creación al servicio de solicitudes.
-     *
-     * @param jsonBody Cuerpo de la petición en formato JSON.
-     * @return Resultado de la operación con código HTTP 201 o código de error.
-     */
     public SolicitudEntregaService.ResultadoOperacion procesarPost(String jsonBody) {
         if (jsonBody == null || jsonBody.trim().isEmpty()) {
             return new SolicitudEntregaService.ResultadoOperacion(
@@ -157,7 +138,11 @@ public class SolicitudEntregaEndpoint {
                 .append("mensaje", resultado.getMensaje());
 
         if (resultado.getSolicitud() != null) {
-            respuesta.append("solicitud", resultado.getSolicitud().toDocument());
+            Document docSolicitud = resultado.getSolicitud().toDocument();
+            if (resultado.getSolicitud().getId() != null) {
+                docSolicitud.append("id", resultado.getSolicitud().getId());
+            }
+            respuesta.append("solicitud", docSolicitud);
         }
         return respuesta.toJson();
     }

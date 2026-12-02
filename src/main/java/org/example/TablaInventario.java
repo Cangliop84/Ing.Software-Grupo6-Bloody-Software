@@ -308,91 +308,112 @@ public void limpiarTabla() {
      * y actualiza la tabla desconectando los filtros para evitar el colapso (IndexOutOfBounds).
      */
     public void cargarDatosDesdeMongoDB() {
-        int filasActuales = modeloTabla.getRowCount();
+        java.util.List<String> firmasActuales = new java.util.ArrayList<>();
+        for (int i = 0; i < modeloTabla.getRowCount(); i++) {
+            firmasActuales.add(
+                    modeloTabla.getValueAt(i, 0) + "|"
+                            + modeloTabla.getValueAt(i, 1) + "|"
+                            + modeloTabla.getValueAt(i, 2) + "|"
+                            + modeloTabla.getValueAt(i, 3)
+            );
+        }
 
         new Thread(() -> {
-            String uri = "mongodb://rdominguez2024_db_user:Jose123@ac-15adclh-shard-00-00.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-01.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-02.ddnbvei.mongodb.net:27017/?ssl=true&replicaSet=atlas-t74n7s-shard-0&authSource=admin"; 
-            String nombreBaseDatos = "banco_sangre"; 
+            String uri = "mongodb://rdominguez2024_db_user:Jose123@ac-15adclh-shard-00-00.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-01.ddnbvei.mongodb.net:27017,ac-15adclh-shard-00-02.ddnbvei.mongodb.net:27017/?ssl=true&replicaSet=atlas-t74n7s-shard-0&authSource=admin";
+            String nombreBaseDatos = "banco_sangre";
             String nombreColeccion = "donaciones";
 
             try (MongoClient mongoClient = MongoClients.create(uri)) {
                 MongoDatabase database = mongoClient.getDatabase(nombreBaseDatos);
                 MongoCollection<Document> coleccion = database.getCollection(nombreColeccion);
 
-                //contamos si hay datos nuevos antes de hacer cualquier cosa, asi no actualizamos la tabla si no es necesario
-                long totalDocumentos = coleccion.countDocuments();
-                
-                if (totalDocumentos == filasActuales) {
-                    SwingUtilities.invokeLater(() -> 
-                        javax.swing.JOptionPane.showMessageDialog(this, 
-                        "El inventario ya está actualizado. No se han registrado nuevas donaciones.", 
-                        "Actualización", javax.swing.JOptionPane.INFORMATION_MESSAGE)
-                    );
-                    return; 
+                java.util.List<Object[]> filasDisponibles = new java.util.ArrayList<>();
+                java.util.List<String> firmasNuevas = new java.util.ArrayList<>();
+
+                for (Document doc : coleccion.find()) {
+                    // Solo incluye muestras disponibles (excluye Reservado y Despachado)
+                    String estado = doc.getString("estado");
+                    if (estado != null && !"Disponible".equalsIgnoreCase(estado.trim())) {
+                        continue;
+                    }
+
+                    String nombre = doc.getString("nombreDonante");
+                    String grupo = doc.getString("grupoSanguineo");
+                    String fecha = doc.getString("fechaCaducidad");
+
+                    int volumen = 0;
+                    Object volObj = doc.get("volumenMl");
+                    if (volObj instanceof Number) {
+                        volumen = ((Number) volObj).intValue();
+                    } else if (volObj instanceof String) {
+                        try {
+                            volumen = Integer.parseInt(((String) volObj).trim());
+                        } catch (NumberFormatException ignored) {}
+                    }
+
+                    String nombreFinal = nombre != null ? nombre : "Sin nombre";
+                    String grupoFinal = grupo != null ? grupo : "Desconocido";
+                    String fechaFinal = fecha != null ? fecha : "Sin fecha";
+
+                    filasDisponibles.add(new Object[]{nombreFinal, grupoFinal, volumen, fechaFinal});
+                    firmasNuevas.add(nombreFinal + "|" + grupoFinal + "|" + volumen + "|" + fechaFinal);
                 }
 
-                //descargamos la lista nueva
-                java.util.List<Document> listaDonaciones = new java.util.ArrayList<>();
-                coleccion.find().into(listaDonaciones);
+                if (firmasActuales.equals(firmasNuevas)) {
+                    SwingUtilities.invokeLater(() ->
+                            javax.swing.JOptionPane.showMessageDialog(
+                                    this,
+                                    "El inventario ya está actualizado. No se han registrado cambios en el stock.",
+                                    "Actualización",
+                                    javax.swing.JOptionPane.INFORMATION_MESSAGE
+                            )
+                    );
+                    return;
+                }
 
                 SwingUtilities.invokeLater(() -> {
-                    //encontre la solucion al error de la tabla
-                    //guardamos el filtro que esta seleccionado
                     Object filtroSeleccionado = cmbFiltroGrupoSanguineo.getSelectedItem();
 
-                    //DESCONECTAMOS el ordenador interno y soltamos cualquier click del mouse, la tabla explota si no pasa eso
-                    javax.swing.RowSorter<?> sorterGuardado = tablaStock.getRowSorter();
-                    tablaStock.setRowSorter(null); 
-                    tablaStock.clearSelection(); 
-                    
-                    //ahora vaciamos la tabla con total seguridad
-                    limpiarTabla(); 
+                    javax.swing.RowSorter<? extends javax.swing.table.TableModel> sorterGuardado = tablaStock.getRowSorter();
+                    tablaStock.setRowSorter(null);
+                    tablaStock.clearSelection();
 
-                    //llenamos con los datos descargados
-                    for (Document doc : listaDonaciones) {
-                        String nombre = doc.getString("nombreDonante");
-                        String grupo = doc.getString("grupoSanguineo");
-                        String fecha = doc.getString("fechaCaducidad");
-                        
-                        int volumen = 0;
-                        Object volObj = doc.get("volumenMl");
-                        if (volObj instanceof Integer) {
-                            volumen = (Integer) volObj;
-                        } else if (volObj instanceof String) {
-                            try {
-                                volumen = Integer.parseInt((String) volObj);
-                            } catch (NumberFormatException ignored) {}
-                        }
+                    limpiarTabla();
 
+                    for (Object[] fila : filasDisponibles) {
                         agregarFilaInventario(
-                            nombre != null ? nombre : "Sin nombre", 
-                            grupo != null ? grupo : "Desconocido", 
-                            volumen, 
-                            fecha != null ? fecha : "Sin fecha"
+                                (String) fila[0],
+                                (String) fila[1],
+                                (Integer) fila[2],
+                                (String) fila[3]
                         );
                     }
-                    
-                    //vollvemos a conectar el ordenador interno de la tabla
-                    tablaStock.setRowSorter((javax.swing.table.TableRowSorter<? extends javax.swing.table.TableModel>) sorterGuardado);
-                    
-                    //foorzamos un reinicio visual del filtro para evitar "filas fantasma"
-                    cmbFiltroGrupoSanguineo.setSelectedItem("Todos"); 
+
+                    tablaStock.setRowSorter(sorterGuardado);
+
+                    cmbFiltroGrupoSanguineo.setSelectedItem("Todos");
                     if (filtroSeleccionado != null) {
                         cmbFiltroGrupoSanguineo.setSelectedItem(filtroSeleccionado);
                     }
-                    
+
                     actualizarResumenStock();
-                    
-                    javax.swing.JOptionPane.showMessageDialog(this, 
-                        "Inventario actualizado con éxito.", 
-                        "Nuevos Datos", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+
+                    javax.swing.JOptionPane.showMessageDialog(
+                            this,
+                            "Inventario actualizado con éxito.",
+                            "Nuevos Datos",
+                            javax.swing.JOptionPane.INFORMATION_MESSAGE
+                    );
                 });
 
             } catch (Exception ex) {
-                SwingUtilities.invokeLater(() -> 
-                    javax.swing.JOptionPane.showMessageDialog(this, 
-                    "Error al conectar con la base de datos:\n" + ex.getMessage(), 
-                    "Error de Conexión", javax.swing.JOptionPane.ERROR_MESSAGE)
+                SwingUtilities.invokeLater(() ->
+                        javax.swing.JOptionPane.showMessageDialog(
+                                this,
+                                "Error al conectar con la base de datos:\n" + ex.getMessage(),
+                                "Error de Conexión",
+                                javax.swing.JOptionPane.ERROR_MESSAGE
+                        )
                 );
             }
         }).start();

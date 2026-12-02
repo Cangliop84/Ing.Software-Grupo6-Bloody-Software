@@ -54,6 +54,11 @@ public class FormularioSolicitudEntrega extends JFrame {
 
     private final SolicitudEntregaService servicioSolicitud;
     private final TablaInventario vistaInventario;
+    private VistaDespachoSolicitudes vistaDespacho;
+
+    public void setVistaDespacho(VistaDespachoSolicitudes vistaDespacho) {
+        this.vistaDespacho = vistaDespacho;
+    }
     private final String urlEndpoint;
     private final HttpClient httpClient;
     private ModalErrorConexion ultimoModalError;
@@ -260,28 +265,134 @@ public class FormularioSolicitudEntrega extends JFrame {
             }
 
             if (exito) {
-                lblMensajeEstado.setForeground(new Color(0, 128, 0));
-                lblMensajeEstado.setText(mensaje);
-                mostrarAlertaConfirmacion(mensaje);
+                Document docSolicitud = body.get("solicitud", Document.class);
+                String idSolicitudCreada = docSolicitud != null ? docSolicitud.getString("id") : null;
 
                 try {
                     int volumenSolicitado = Integer.parseInt(volumen);
-                    List<Donacion> muestrasReservadas =
-                            servicioSolicitud.seleccionarMuestrasDetalleFifo(tipo, volumenSolicitado);
-
                     String idHospital = "HOSP-DEFAULT";
-                    servicioSolicitud.reservarMuestrasEnMongo(muestrasReservadas, idHospital);
-                    if (muestrasReservadas != null && !muestrasReservadas.isEmpty()) {
-                        servicioSolicitud.marcarSolicitudReservadaEnMongo(tipo, volumenSolicitado);
-                    }
 
-                    mostrarModalConfirmacionReserva(muestrasReservadas);
+                    List<Donacion> disponibles = servicioSolicitud.obtenerMuestrasDisponiblesFifo(tipo);
+                    int disponibleMl = disponibles.stream().mapToInt(Donacion::getVolumenMl).sum();
+
+                    if (disponibleMl >= volumenSolicitado) {
+                        // Caso 1: Stock suficiente -> reserva completa normal
+                        List<Donacion> muestrasReservadas =
+                                servicioSolicitud.seleccionarMuestrasDetalleFifo(tipo, volumenSolicitado);
+                        servicioSolicitud.reservarMuestrasEnMongo(muestrasReservadas, idHospital);
+
+                        if (idSolicitudCreada != null && !idSolicitudCreada.trim().isEmpty()) {
+                            servicioSolicitud.marcarSolicitudReservadaPorId(idSolicitudCreada);
+                        } else {
+                            servicioSolicitud.marcarSolicitudReservadaEnMongo(tipo, volumenSolicitado);
+                        }
+
+                        if (vistaDespacho != null) {
+                            vistaDespacho.cargarSolicitudesReservadasDesdeMongo(false);
+                        }
+
+                        mostrarModalConfirmacionReserva(muestrasReservadas);
+                        limpiarFormulario();
+                        lblMensajeEstado.setForeground(new Color(0, 128, 0));
+                        lblMensajeEstado.setText(mensaje);
+
+                    } else if (disponibleMl == 0) {
+                        // Caso 2: Sin stock -> queda PENDIENTE y se reservará al ingresar stock
+                        limpiarFormulario();
+                        lblMensajeEstado.setForeground(new Color(180, 100, 0));
+                        lblMensajeEstado.setText("Solicitud en PENDIENTE: sin stock de " + tipo + " (esperando " + volumenSolicitado + " ml).");
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "No hay stock disponible de " + tipo + " en este momento (0 ml).\n\n"
+                                        + "La solicitud por " + volumenSolicitado + " ml quedó en estado PENDIENTE\n"
+                                        + "y se reservará automáticamente apenas ingrese stock suficiente.",
+                                "Solicitud en espera (Pendiente)",
+                                JOptionPane.INFORMATION_MESSAGE
+                        );
+
+                    } else {
+                        // Caso 3: Stock parcial -> ofrecer dejar pendiente o tomar lo disponible ahora
+                        int faltanteMl = volumenSolicitado - disponibleMl;
+                        Object[] opciones = {
+                                "Dejar pendiente (" + volumenSolicitado + " ml)",
+                                "Aceptar " + disponibleMl + " ml ahora",
+                                "Tomar " + disponibleMl + " ml + esperar " + faltanteMl + " ml"
+                        };
+
+                        int eleccion = JOptionPane.showOptionDialog(
+                                this,
+                                "Stock insuficiente para " + tipo + ".\n"
+                                        + "Solicitaste: " + volumenSolicitado + " ml\n"
+                                        + "Disponible ahora: " + disponibleMl + " ml (faltan " + faltanteMl + " ml)\n\n"
+                                        + "¿Cómo deseas proceder?",
+                                "Stock Parcial Disponible",
+                                JOptionPane.DEFAULT_OPTION,
+                                JOptionPane.QUESTION_MESSAGE,
+                                null,
+                                opciones,
+                                opciones[0]
+                        );
+
+                        if (eleccion == 1 || eleccion == 2) {
+                            servicioSolicitud.reservarMuestrasEnMongo(disponibles, idHospital);
+
+                            if (idSolicitudCreada != null && !idSolicitudCreada.trim().isEmpty()) {
+                                servicioSolicitud.marcarSolicitudReservadaConVolumen(idSolicitudCreada, disponibleMl);
+                            } else {
+                                servicioSolicitud.marcarSolicitudReservadaEnMongo(tipo, volumenSolicitado);
+                            }
+
+                            if (eleccion == 2) {
+                                SolicitudEntrega restoPendiente = new SolicitudEntrega(tipo, faltanteMl);
+                                restoPendiente.guardarEnMongo();
+                            }
+
+                            if (vistaDespacho != null) {
+                                vistaDespacho.cargarSolicitudesReservadasDesdeMongo(false);
+                            }
+
+                            mostrarModalConfirmacionReserva(disponibles);
+                            limpiarFormulario();
+
+                            if (eleccion == 2) {
+                                lblMensajeEstado.setForeground(new Color(0, 128, 0));
+                                lblMensajeEstado.setText("Reservados " + disponibleMl + " ml. Restan " + faltanteMl + " ml en PENDIENTE.");
+                                JOptionPane.showMessageDialog(
+                                        this,
+                                        "Se reservaron " + disponibleMl + " ml de " + tipo + " para despacho inmediato.\n"
+                                                + "Los " + faltanteMl + " ml restantes quedaron en PENDIENTE y se reservarán\n"
+                                                + "automáticamente cuando ingrese nuevo stock.",
+                                        "Reserva Parcial + Pendiente",
+                                        JOptionPane.INFORMATION_MESSAGE
+                                );
+                            } else {
+                                lblMensajeEstado.setForeground(new Color(0, 128, 0));
+                                lblMensajeEstado.setText("Reserva ajustada y confirmada por " + disponibleMl + " ml.");
+                            }
+                        } else {
+                            // Eligió dejar pendiente o cerró el diálogo
+                            limpiarFormulario();
+                            lblMensajeEstado.setForeground(new Color(180, 100, 0));
+                            lblMensajeEstado.setText("Solicitud de " + volumenSolicitado + " ml (" + tipo + ") quedó en PENDIENTE.");
+                            JOptionPane.showMessageDialog(
+                                    this,
+                                    "La solicitud por " + volumenSolicitado + " ml de " + tipo + " quedó en estado PENDIENTE.\n"
+                                            + "Se reservará automáticamente cuando exista el stock suficiente.",
+                                    "Solicitud en espera (Pendiente)",
+                                    JOptionPane.INFORMATION_MESSAGE
+                            );
+                        }
+                    }
                 } catch (Exception ex) {
                     lblMensajeEstado.setForeground(Color.RED);
-                    lblMensajeEstado.setText("Error al reservar muestras: " + ex.getMessage());
+                    lblMensajeEstado.setText("Error al procesar reserva: " + ex.getMessage());
+                    JOptionPane.showMessageDialog(
+                            this,
+                            "La solicitud se registró, pero ocurrió un error al gestionar el stock:\n" + ex.getMessage(),
+                            "Error en reserva",
+                            JOptionPane.ERROR_MESSAGE
+                    );
                 }
-
-                limpiarFormulario();
             } else {
                 lblMensajeEstado.setForeground(Color.RED);
                 lblMensajeEstado.setText(mensaje);

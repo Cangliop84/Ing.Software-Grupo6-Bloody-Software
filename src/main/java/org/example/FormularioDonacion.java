@@ -23,6 +23,7 @@ public class FormularioDonacion extends JFrame {
     private JButton btnGuardar;
     private JButton btnLimpiar;
     private JButton btnVerInventario;
+    private VistaDespachoSolicitudes vistaDespacho;
     private Border bordePorDefecto;
     private final Border bordeError = BorderFactory.createLineBorder(Color.RED, 2);
 
@@ -37,6 +38,10 @@ public class FormularioDonacion extends JFrame {
 
         inicializarComponentes();
         configurarEventos();
+    }
+
+    public void setVistaDespacho(VistaDespachoSolicitudes vistaDespacho) {
+        this.vistaDespacho = vistaDespacho;
     }
 
     /**
@@ -231,6 +236,10 @@ public class FormularioDonacion extends JFrame {
             txtNombreDonante.setText("");
             cmbGrupoSanguineo.setSelectedIndex(0);
             txtVolumenMl.setText("");
+
+            if (vistaDespacho != null) {
+                vistaDespacho.cargarSolicitudesReservadasDesdeMongo(false);
+            }
 
         } catch (Exception ex) {
             lblMensajeEstado.setForeground(Color.RED);

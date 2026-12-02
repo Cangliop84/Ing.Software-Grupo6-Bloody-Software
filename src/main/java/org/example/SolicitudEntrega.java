@@ -21,6 +21,7 @@ public class SolicitudEntrega {
     private static final String DATABASE_NAME = "banco_sangre";
     private static final String COLLECTION_NAME = "solicitudes_entrega";
 
+    private String id;
     private String tipoSangre;
     private int volumenRequeridoMl;
     private LocalDateTime fechaSolicitud;
@@ -40,11 +41,6 @@ public class SolicitudEntrega {
         this.estado = estado;
     }
 
-    /**
-     * Convierte la solicitud de entrega en un documento BSON para persistencia en MongoDB.
-     *
-     * @return Documento BSON con los datos de la solicitud.
-     */
     public Document toDocument() {
         return new Document("tipoSangre", this.tipoSangre)
                 .append("volumenRequeridoMl", this.volumenRequeridoMl)
@@ -52,17 +48,22 @@ public class SolicitudEntrega {
                 .append("estado", this.estado);
     }
 
-    /**
-     * Inserta la solicitud de entrega en la colección solicitudes_entrega de MongoDB Atlas.
-     */
     public void guardarEnMongo() {
         try (MongoClient mongoClient = MongoClients.create(URI)) {
             MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
             MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
-            collection.insertOne(toDocument());
+            Document doc = toDocument();
+            collection.insertOne(doc);
+            if (doc.getObjectId("_id") != null) {
+                this.id = doc.getObjectId("_id").toHexString();
+            }
         } catch (Exception e) {
             throw new RuntimeException("Error al guardar solicitud de entrega en MongoDB: " + e.getMessage(), e);
         }
+    }
+
+    public String getId() {
+        return id;
     }
 
     public String getTipoSangre() {

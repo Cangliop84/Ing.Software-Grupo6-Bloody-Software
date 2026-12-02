@@ -41,6 +41,8 @@ public class Main {
             solicitud.setVisible(true);
 
             VistaDespachoSolicitudes despacho = new VistaDespachoSolicitudes(urlDespacho, inventario);
+            solicitud.setVistaDespacho(despacho);
+            formulario.setVistaDespacho(despacho);
             despacho.setVisible(true);
             despacho.cargarSolicitudesReservadasDesdeMongo();
         });
