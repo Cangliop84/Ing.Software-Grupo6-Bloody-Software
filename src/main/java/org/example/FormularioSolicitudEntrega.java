@@ -265,6 +265,7 @@ public class FormularioSolicitudEntrega extends JFrame {
             }
 
             if (exito) {
+                mostrarAlertaConfirmacion(mensaje);
                 Document docSolicitud = body.get("solicitud", Document.class);
                 String idSolicitudCreada = docSolicitud != null ? docSolicitud.getString("id") : null;
 
