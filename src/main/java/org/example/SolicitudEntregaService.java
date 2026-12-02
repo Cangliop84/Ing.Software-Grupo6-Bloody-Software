@@ -378,4 +378,32 @@ public class SolicitudEntregaService {
                 "Reserva completa realizada (" + seleccionadas.size() + " unidades)."
         );
     }
+
+    public void marcarSolicitudReservadaEnMongo(String tipoSangre, int volumenRequeridoMl) {
+        if (tipoSangre == null || tipoSangre.trim().isEmpty()) {
+            return;
+        }
+        String tipoLimpio = tipoSangre.trim().toUpperCase();
+        try (MongoClient mongoClient = MongoClients.create(MONGO_URI)) {
+            MongoDatabase database = mongoClient.getDatabase(DATABASE_NAME);
+            MongoCollection<Document> collection = database.getCollection(COLLECTION_NAME);
+
+            Document filtro = new Document("tipoSangre", tipoLimpio)
+                    .append("volumenRequeridoMl", volumenRequeridoMl)
+                    .append("estado", new Document("$ne", "Despachado"));
+
+            Document objetivo = collection.find(filtro)
+                    .sort(new Document("_id", -1))
+                    .first();
+
+            if (objetivo != null && objetivo.getObjectId("_id") != null) {
+                collection.updateOne(
+                        new Document("_id", objetivo.getObjectId("_id")),
+                        new Document("$set", new Document("estado", "Reservado"))
+                );
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Error al actualizar estado de solicitud a Reservado: " + e.getMessage(), e);
+        }
+    }
 }

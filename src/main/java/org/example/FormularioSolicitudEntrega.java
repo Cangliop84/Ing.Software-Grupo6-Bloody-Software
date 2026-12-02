@@ -271,6 +271,9 @@ public class FormularioSolicitudEntrega extends JFrame {
 
                     String idHospital = "HOSP-DEFAULT";
                     servicioSolicitud.reservarMuestrasEnMongo(muestrasReservadas, idHospital);
+                    if (muestrasReservadas != null && !muestrasReservadas.isEmpty()) {
+                        servicioSolicitud.marcarSolicitudReservadaEnMongo(tipo, volumenSolicitado);
+                    }
 
                     mostrarModalConfirmacionReserva(muestrasReservadas);
                 } catch (Exception ex) {
