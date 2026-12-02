@@ -7,7 +7,8 @@ import java.awt.event.ComponentEvent;
 
 /**
  * Ventana unificada de Bloody Software que agrupa en un menú por pestañas
- * los cuatro módulos del sistema siguiendo el orden del flujo de negocio (US01 - US05).
+ * los cuatro módulos del sistema siguiendo el orden del flujo de negocio (US01
+ * - US05).
  */
 public class MenuPrincipal extends JFrame {
     private final FormularioDonacion vistaDonacion;
@@ -51,22 +52,17 @@ public class MenuPrincipal extends JFrame {
         lblMarca.setFont(new Font("SansSerif", Font.BOLD, 18));
         lblMarca.setForeground(Color.WHITE);
 
-        JLabel lblSubtitulo = new JLabel("Flujo integrado: Donación (US01)  •  Inventario (US02)  •  Solicitudes FIFO (US03/US04)  •  Despacho (US05)");
-        lblSubtitulo.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        lblSubtitulo.setForeground(new Color(255, 230, 230));
-
         banner.add(lblMarca, BorderLayout.NORTH);
-        banner.add(lblSubtitulo, BorderLayout.SOUTH);
         raiz.add(banner, BorderLayout.NORTH);
 
         // Menú principal en pestañas ordenadas por User Story
         tabbedPane = new JTabbedPane(JTabbedPane.TOP);
         tabbedPane.setFont(new Font("SansSerif", Font.BOLD, 13));
 
-        tabbedPane.addTab("1. Registro de Donación (US01)", vistaDonacion.getContentPane());
-        tabbedPane.addTab("2. Inventario de Stock (US02)", vistaInventario.getContentPane());
-        tabbedPane.addTab("3. Solicitud de Entrega (US03 / US04)", vistaSolicitud.getContentPane());
-        tabbedPane.addTab("4. Panel de Despacho (US05)", vistaDespacho.getContentPane());
+        tabbedPane.addTab("1. Registro de Donación", vistaDonacion.getContentPane());
+        tabbedPane.addTab("2. Inventario de Stock", vistaInventario.getContentPane());
+        tabbedPane.addTab("3. Solicitud de Entrega", vistaSolicitud.getContentPane());
+        tabbedPane.addTab("4. Panel de Despacho", vistaDespacho.getContentPane());
 
         raiz.add(tabbedPane, BorderLayout.CENTER);
         add(raiz);

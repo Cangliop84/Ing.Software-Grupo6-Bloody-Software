@@ -140,4 +140,21 @@ public class TablaInventarioTest {
         assertEquals("A+", vistaInventario.getTablaStock().getValueAt(0, 1));
         assertEquals("A+", vistaInventario.getTablaStock().getValueAt(1, 1));
     }
+
+    @Test
+    public void testResumenStockSeparaVolumenPorGrupo() {
+        vistaInventario.agregarFilaInventario("Juan", "A+", 450, "2026-12-01");
+        vistaInventario.agregarFilaInventario("Pedro", "O-", 400, "2026-12-05");
+        vistaInventario.agregarFilaInventario("Maria", "A+", 350, "2026-12-10");
+
+        vistaInventario.actualizarResumenStock();
+        String resumen = vistaInventario.getLblResumenStock().getText();
+
+        assertTrue(resumen.contains("Unidades en vista:</b> 3"),
+                "Debe mostrar el total de 3 unidades en vista.");
+        assertTrue(resumen.contains("A+:</b> 800 ml"),
+                "Debe agrupar los 800 ml de A+ por separado.");
+        assertTrue(resumen.contains("O-:</b> 400 ml"),
+                "Debe mostrar los 400 ml de O- por separado.");
+    }
 }

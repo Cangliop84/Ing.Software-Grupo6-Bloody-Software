@@ -107,13 +107,13 @@ public class TablaInventario extends JFrame {
         scrollPaneTabla = new JScrollPane(tablaStock);
         panelPrincipal.add(scrollPaneTabla, BorderLayout.CENTER);
 
-        // Panel inferior: Barra de resumen de unidades disponibles
+        // Panel inferior: Barra de resumen de unidades disponibles por grupo sanguíneo
         JPanel panelInferior = new JPanel(new BorderLayout());
         panelInferior.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
-        lblResumenStock = new JLabel("Unidades: 0 | Volumen total: 0 ml");
-        lblResumenStock.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblResumenStock = new JLabel("Unidades en vista: 0 | Sin stock visible");
+        lblResumenStock.setFont(new Font("SansSerif", Font.PLAIN, 12));
         lblResumenStock.setForeground(new Color(60, 60, 60));
-        panelInferior.add(lblResumenStock, BorderLayout.WEST);
+        panelInferior.add(lblResumenStock, BorderLayout.CENTER);
 
         panelPrincipal.add(panelInferior, BorderLayout.SOUTH);
 
@@ -486,26 +486,58 @@ public void limpiarTabla() {
 
     /**
      * Calcula y actualiza en la barra inferior el total de unidades visibles
-     * y la suma de sus volúmenes en mililitros.
+     * y el desglose de volumen disponible separado por cada grupo sanguíneo.
      */
     public void actualizarResumenStock() {
         int filasVisibles = Math.min(tablaStock.getRowCount(), modeloTabla.getRowCount());
-        int volumenTotal = 0;
+        java.util.Map<String, Integer> volumenPorGrupo = new java.util.LinkedHashMap<>();
+
+        for (String grupo : GRUPOS_SANGUINEOS) {
+            if (!"Todos".equals(grupo)) {
+                volumenPorGrupo.put(grupo, 0);
+            }
+        }
 
         for (int i = 0; i < filasVisibles; i++) {
             int filaModelo = tablaStock.convertRowIndexToModel(i);
             if (filaModelo >= 0 && filaModelo < modeloTabla.getRowCount()) {
+                Object valorGrupo = modeloTabla.getValueAt(filaModelo, 1);
                 Object valorVolumen = modeloTabla.getValueAt(filaModelo, 2);
+
+                String grupo = valorGrupo != null && !valorGrupo.toString().trim().isEmpty()
+                        ? valorGrupo.toString().trim()
+                        : "Otro";
+
+                int volumen = 0;
                 if (valorVolumen != null) {
                     try {
-                        volumenTotal += Integer.parseInt(valorVolumen.toString().trim());
+                        volumen = Integer.parseInt(valorVolumen.toString().trim());
                     } catch (NumberFormatException ignored) {
                     }
                 }
+
+                volumenPorGrupo.merge(grupo, volumen, Integer::sum);
             }
         }
 
-        lblResumenStock.setText("Unidades en vista: " + filasVisibles + " | Volumen total: " + volumenTotal + " ml");
+        if (filasVisibles == 0) {
+            lblResumenStock.setText("Unidades en vista: 0 | Sin stock visible");
+            return;
+        }
+
+        StringBuilder desglose = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> entry : volumenPorGrupo.entrySet()) {
+            if (entry.getValue() > 0) {
+                if (desglose.length() > 0) {
+                    desglose.append("  •  ");
+                }
+                desglose.append("<b>").append(entry.getKey()).append(":</b> ")
+                        .append(entry.getValue()).append(" ml");
+            }
+        }
+
+        lblResumenStock.setText("<html><b>Unidades en vista:</b> " + filasVisibles
+                + " &nbsp;|&nbsp; " + desglose + "</html>");
     }
 
     public boolean isModoCompactoActivo() {
