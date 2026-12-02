@@ -28,23 +28,8 @@ public class Main {
         String urlDespacho = "http://localhost:" + endpoint.getPuerto() + SolicitudEntregaEndpoint.RUTA_DESPACHO;
 
         SwingUtilities.invokeLater(() -> {
-            FormularioDonacion formulario = new FormularioDonacion();
-            formulario.setVisible(true);
-
-            TablaInventario inventario = new TablaInventario();
-            inventario.setVisible(true);
-
-            FormularioSolicitudEntrega solicitud = new FormularioSolicitudEntrega(
-                    new SolicitudEntregaService(),
-                    inventario
-            );
-            solicitud.setVisible(true);
-
-            VistaDespachoSolicitudes despacho = new VistaDespachoSolicitudes(urlDespacho, inventario);
-            solicitud.setVistaDespacho(despacho);
-            formulario.setVistaDespacho(despacho);
-            despacho.setVisible(true);
-            despacho.cargarSolicitudesReservadasDesdeMongo();
+            MenuPrincipal menuPrincipal = new MenuPrincipal(urlDespacho);
+            menuPrincipal.setVisible(true);
         });
     }
 }
